@@ -425,7 +425,7 @@ def _find_splitting_points(expr, x):
     return res
 
 
-def _split_mul(f, x):
+def _split_mul(f, x, positive_x=False):
     """
     Split expression ``f`` into fac, po, g, where fac is a constant factor,
     po = x**s for some s independent of s, and g is "the rest".
@@ -455,7 +455,7 @@ def _split_mul(f, x):
                 c, t = a.base.as_coeff_mul(x)
                 if t != (x,):
                     c, t = expand_mul(a.base).as_coeff_mul(x)
-                if t == (x,):
+                if t == (x,) and (positive_x or x.is_positive or c.is_positive is not False or a.exp.is_integer):
                     po *= x**a.exp
                     fac *= unpolarify(polarify(c**a.exp, subs=False))
                     continue
@@ -1607,7 +1607,7 @@ def _rewrite_single(f, x, recursive=True):
     return res, True
 
 
-def _rewrite1(f, x, recursive=True):
+def _rewrite1(f, x, recursive=True, positive_x=False):
     """
     Try to rewrite ``f`` using a (sum of) single G functions with argument a*x**b.
     Return fac, po, g such that f = fac*po*g, fac is independent of ``x``.
@@ -1615,13 +1615,13 @@ def _rewrite1(f, x, recursive=True):
     Here g is a result from _rewrite_single.
     Return None on failure.
     """
-    fac, po, g = _split_mul(f, x)
+    fac, po, g = _split_mul(f, x, positive_x=positive_x)
     g = _rewrite_single(g, x, recursive)
     if g:
         return fac, po, g[0], g[1]
 
 
-def _rewrite2(f, x):
+def _rewrite2(f, x, positive_x=False):
     """
     Try to rewrite ``f`` as a product of two G functions of arguments a*x**b.
     Return fac, po, g1, g2 such that f = fac*po*g1*g2, where fac is
@@ -1629,7 +1629,7 @@ def _rewrite2(f, x):
     Here g1 and g2 are results of _rewrite_single.
     Returns None on failure.
     """
-    fac, po, g = _split_mul(f, x)
+    fac, po, g = _split_mul(f, x, positive_x=positive_x)
     if any(_rewrite_single(expr, x, False) is None for expr in _mul_args(g)):
         return None
     l = _mul_as_two_parts(g)
@@ -1666,7 +1666,15 @@ def meijerint_indefinite(f, x):
     f = sympify(f)
     results = []
     for a in sorted(_find_splitting_points(f, x) | {S.Zero}, key=default_sort_key):
-        res = _meijerint_indefinite_1(f.subs(x, x + a), x)
+        if a == 0:
+            res = _meijerint_indefinite_1(f, x)
+        else:
+            # A shifted coordinate (x - a) does not inherit positivity/negativity
+            # assumptions from x (e.g. x > 0 on (0, 1) becomes negative under x -> x + 1).
+            d = Dummy('x', real=True if x.is_real and a.is_real else None)
+            res = _meijerint_indefinite_1(f.subs(x, d + a), d)
+            if res:
+                res = res.subs(d, x)
         if not res:
             continue
         res = res.subs(x, x - a)
@@ -2025,7 +2033,7 @@ def _meijerint_definite_4(f, x, only_double=False):
     _debug('Integrating', f)
     # Try single G function.
     if not only_double:
-        gs = _rewrite1(f, x, recursive=False)
+        gs = _rewrite1(f, x, recursive=False, positive_x=True)
         if gs is not None:
             fac, po, g, cond = gs
             _debug('Could rewrite as single G function:', fac, po, g)
@@ -2046,7 +2054,7 @@ def _meijerint_definite_4(f, x, only_double=False):
                 return _my_unpolarify(hyperexpand(res)), cond
 
     # Try two G functions.
-    gs = _rewrite2(f, x)
+    gs = _rewrite2(f, x, positive_x=True)
     if gs is not None:
         for full_pb in [False, True]:
             fac, po, g1, g2, cond = gs

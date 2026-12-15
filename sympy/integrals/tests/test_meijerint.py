@@ -802,3 +802,12 @@ def test_issue_25949():
     from sympy.core.symbol import symbols
     y = symbols("y", nonzero=True)
     assert integrate(cosh(y*(x + 1)), (x, -1, -0.25), meijerg=True) == sinh(0.75*y)/y
+
+
+def test_issue_29751():
+    from sympy.functions.special.beta_functions import beta
+    from sympy.polys.domains.realfield import RR
+    i1 = integrate(x**Rational(1, 3)*(1 - x)**Rational(1, 2), (x, 0, 1))
+    assert RR.almosteq(i1.n(), beta(Rational(4, 3), Rational(3, 2)).n(), 1e-12)
+    i2 = integrate(x**(-Rational(3, 4))*(1 - x)**(-Rational(1, 2)), (x, 0, 1))
+    assert RR.almosteq(i2.n(), beta(Rational(1, 4), Rational(1, 2)).n(), 1e-12)
